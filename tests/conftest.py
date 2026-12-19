@@ -25,6 +25,7 @@ def temp_settings(tmp_path: Path) -> Settings:
         google_cse_api_key="",
         google_cse_cx="",
         bing_search_api_key="",
+        brave_search_api_key="",
         serper_api_key="",
         github_token="",
         stackexchange_key="",

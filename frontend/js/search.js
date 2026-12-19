@@ -4,10 +4,27 @@
 
 export function initSearchController(state, callbacks) {
   const form = document.getElementById("searchForm");
+  const inputModeSelect = document.getElementById("inputModeSelect");
   const regionSelect = document.getElementById("regionSelect");
   const presetSelect = document.getElementById("presetSelect");
   const searchModeSelect = document.getElementById("searchModeSelect");
   const phoneInput = document.getElementById("phoneInput");
+
+  function syncInputModeUI() {
+    const isKeyword = inputModeSelect.value === "keyword";
+    if (isKeyword) {
+      regionSelect.classList.add("hidden");
+      phoneInput.placeholder = "Enter any keyword, username, or text...";
+      phoneInput.setAttribute("aria-label", "Search keyword");
+    } else {
+      regionSelect.classList.remove("hidden");
+      phoneInput.placeholder = "Enter phone number...";
+      phoneInput.setAttribute("aria-label", "Phone number");
+    }
+    setFeedback("");
+  }
+
+  inputModeSelect.addEventListener("change", syncInputModeUI);
   const clearBtn = document.getElementById("clearInputBtn");
   const searchBtn = document.getElementById("searchBtn");
   const cancelBtn = document.getElementById("cancelBtn");
@@ -172,7 +189,15 @@ export function initSearchController(state, callbacks) {
 
   function quickClientCheck(raw) {
     const trimmed = raw.trim();
-    if (!trimmed) return "Please enter a phone number.";
+    if (!trimmed) {
+      return inputModeSelect.value === "keyword"
+        ? "Please enter a keyword or text string."
+        : "Please enter a phone number.";
+    }
+    if (inputModeSelect.value === "keyword") {
+      if (trimmed.length < 2) return "Keyword must be at least 2 characters.";
+      return null;
+    }
     const cleaned = trimmed.replace(/[\s.\-()]/g, "");
     if (!/^\+?\d{8,15}$/.test(cleaned)) {
       return "Invalid phone format. Example: 0912345678 or +84912345678.";
@@ -183,6 +208,7 @@ export function initSearchController(state, callbacks) {
   form.addEventListener("submit", async (e) => {
     e.preventDefault();
     const rawPhone = phoneInput.value.trim();
+    const inputMode = inputModeSelect.value || "phone";
     const clientErr = quickClientCheck(rawPhone);
     if (clientErr) {
       setFeedback(clientErr, "error");
@@ -190,7 +216,7 @@ export function initSearchController(state, callbacks) {
     }
 
     stopStreaming();
-    setFeedback("Validating phone number...", "ok");
+    setFeedback(inputMode === "keyword" ? "Preparing keyword search..." : "Validating phone number...", "ok");
 
     try {
       const valRes = await fetch("/api/search/validate", {
@@ -199,21 +225,25 @@ export function initSearchController(state, callbacks) {
         body: JSON.stringify({
           phone_number: rawPhone,
           region: regionSelect.value,
+          input_mode: inputMode,
         }),
       });
       if (!valRes.ok) {
         const errBody = await valRes.json().catch(() => ({}));
-        setFeedback(errBody.detail || "Invalid phone number.", "error");
+        setFeedback(errBody.detail || "Invalid input.", "error");
         return;
       }
       const valData = await valRes.json();
       setFeedback(
-        `Validated (${valData.region_code} • ${valData.phone_masked} • ${valData.variant_count} format variants). Starting scan...`,
+        inputMode === "keyword"
+          ? `Keyword accepted (${valData.phone_masked} • ${valData.variant_count} variants). Starting scan...`
+          : `Validated (${valData.region_code} • ${valData.phone_masked} • ${valData.variant_count} format variants). Starting scan...`,
         "ok"
       );
 
       const presetCategoriesMap = {
         social_forums: ["search_engines", "social_media", "messaging", "forums"],
+        academic_research: ["search_engines", "documents"],
         recruitment_docs: ["search_engines", "recruitment", "documents"],
         dev_archives: ["search_engines", "messaging", "documents"],
         all: null,
@@ -226,6 +256,7 @@ export function initSearchController(state, callbacks) {
         body: JSON.stringify({
           phone_number: rawPhone,
           region: regionSelect.value,
+          input_mode: inputMode,
           categories: chosenCategories,
           include_documents: true,
           search_mode: searchModeSelect.value || "fast_grouped",
@@ -239,6 +270,7 @@ export function initSearchController(state, callbacks) {
 
       const startData = await startRes.json();
       state.activeSessionId = startData.session_id;
+      state.lastSearchQuery = rawPhone;
       const startedAtMs = performance.now();
 
       setSearchingUI(true);

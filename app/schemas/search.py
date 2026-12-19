@@ -25,8 +25,9 @@ class ParsedPhoneInfo(BaseModel):
 
 
 class SearchRequest(BaseModel):
-    phone_number: str = Field(..., min_length=6, max_length=32)
+    phone_number: str = Field(..., min_length=2, max_length=120)
     region: str = Field(default="VN", min_length=2, max_length=4)
+    input_mode: Literal["phone", "keyword"] = "phone"
     source_ids: Optional[list[str]] = None
     categories: Optional[list[SourceCategory]] = None
     include_documents: bool = True

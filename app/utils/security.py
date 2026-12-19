@@ -4,8 +4,10 @@ from __future__ import annotations
 
 import asyncio
 import ipaddress
+import random
 import socket
 import time
+from typing import Optional
 from urllib.parse import urlparse
 
 _BLOCKED_HOSTNAMES = {
@@ -92,22 +94,47 @@ def is_safe_public_url(url: str, resolve_dns: bool = False) -> tuple[bool, str]:
 
 
 class HostRateLimiter:
-    """Per-host async rate limiter to avoid hammering external endpoints."""
+    """Per-host async rate limiter with optional per-domain overrides and human-paced jitter."""
 
-    def __init__(self, min_interval_seconds: float = 0.35) -> None:
+    def __init__(
+        self,
+        min_interval_seconds: float = 0.35,
+        per_host_intervals: Optional[dict[str, float]] = None,
+        jitter_seconds: float = 0.0,
+    ) -> None:
         self._min_interval = max(0.0, min_interval_seconds)
+        self._per_host = {
+            k.lower().strip().lstrip("www."): max(0.0, v)
+            for k, v in (per_host_intervals or {}).items()
+        }
+        self._jitter = max(0.0, jitter_seconds)
         self._last_request: dict[str, float] = {}
         self._lock = asyncio.Lock()
 
+    def get_interval(self, host: str) -> float:
+        normalized = host.lower().strip().lstrip("www.")
+        if normalized in self._per_host:
+            return self._per_host[normalized]
+        return self._min_interval
+
+    def has_override(self, host: str) -> bool:
+        normalized = host.lower().strip().lstrip("www.")
+        return normalized in self._per_host
+
     async def acquire(self, host: str) -> None:
         """Wait if needed so requests to the same host are spaced out."""
-        if self._min_interval <= 0:
+        normalized = host.lower().strip().lstrip("www.")
+        base_interval = self.get_interval(normalized)
+        if base_interval <= 0:
             return
-        normalized = host.lower().strip()
+
+        extra = random.uniform(0.0, self._jitter) if (self._jitter > 0 and normalized in self._per_host) else 0.0
+        target_interval = base_interval + extra
+
         async with self._lock:
             now = time.monotonic()
             prev = self._last_request.get(normalized, 0.0)
-            wait_for = self._min_interval - (now - prev)
+            wait_for = target_interval - (now - prev)
             if wait_for > 0:
                 await asyncio.sleep(wait_for)
             self._last_request[normalized] = time.monotonic()

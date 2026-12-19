@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import unicodedata
 import uuid
 from dataclasses import dataclass
 
@@ -11,6 +12,13 @@ from app.schemas.result import MatchType, SearchResultSchema, SourceCategory, Ve
 from app.sources.base import RawSourceHit
 from app.utils.normalization import canonicalize_url, clean_snippet, extract_domain
 from app.utils.security import is_safe_public_url
+
+
+def _strip_accents(text: str) -> str:
+    """Fold Vietnamese/Unicode accents to plain ASCII lowercase for keyword matching."""
+    norm = unicodedata.normalize("NFD", (text or "").lower())
+    no_marks = "".join(ch for ch in norm if unicodedata.category(ch) != "Mn")
+    return no_marks.replace("đ", "d")
 
 _DIGITS_ONLY_RE = re.compile(r"\D")
 _CONTEXT_KEYWORDS = (
@@ -101,7 +109,23 @@ class ResultValidator:
         haystack = f"{title}\n{snippet}\n{url}"
         haystack_lower = haystack.lower()
 
-        # 1. Exact match on primary E.164 or national form
+        # 1. Keyword mode: accent-insensitive phrase and token matching
+        if phone.info.region_code == "KW":
+            haystack_norm = _strip_accents(haystack)
+            kw_norm = _strip_accents(phone.national.strip('"').strip("'"))
+            if kw_norm and kw_norm in haystack_norm:
+                return MatchType.EXACT, VerificationStatus.VERIFIED
+            tokens = [t for t in re.split(r"[\s,.;:/\\\-_@]+", kw_norm) if len(t) >= 2]
+            if tokens:
+                matched_tokens = sum(1 for t in tokens if t in haystack_norm)
+                if matched_tokens == len(tokens):
+                    return MatchType.EXACT, VerificationStatus.VERIFIED
+                if matched_tokens / len(tokens) >= 0.6:
+                    return MatchType.FORMAT, VerificationStatus.VERIFIED
+                if matched_tokens >= 1:
+                    return MatchType.CONTEXTUAL, VerificationStatus.UNVERIFIED
+            return MatchType.INDIRECT, VerificationStatus.UNVERIFIED
+
         if phone.national in haystack or phone.e164 in haystack:
             return MatchType.EXACT, VerificationStatus.VERIFIED
 

@@ -16,11 +16,19 @@ from app.sources.base import BaseSearchProvider, BaseSourceAdapter, SourceDefini
 from app.sources.classifieds.chotot import ChototAdapter
 from app.sources.documents.academic_apis import CrossrefAdapter, OpenAlexAdapter
 from app.sources.documents.archive_org import ArchiveOrgAdapter
+from app.sources.documents.research_apis import (
+    ArxivAdapter,
+    DOAJAdapter,
+    EuropePMCAdapter,
+    PubMedAdapter,
+    ZenodoAdapter,
+)
 from app.sources.forums.tinhte import TinhteAdapter
 from app.sources.grouped_search import GroupedSearchAdapter
 from app.sources.messaging.github import GitHubAdapter
 from app.sources.messaging.stackoverflow import StackOverflowAdapter
 from app.sources.search_engines.bing import BingSearchAdapter
+from app.sources.search_engines.brave import BraveSearchAdapter
 from app.sources.search_engines.duckduckgo import DuckDuckGoAdapter
 from app.sources.search_engines.google import GoogleSearchAdapter
 from app.sources.search_engines.mock import MockSearchProvider
@@ -67,6 +75,10 @@ class SourceRegistry:
                 has_bing_key = bool(self._settings.bing_search_api_key)
                 defn.status = SourceStatus.AVAILABLE if has_bing_key else SourceStatus.CONFIGURATION_ERROR
                 defn.availability = "available" if has_bing_key else "requires_api_key"
+            elif defn.id == "brave":
+                has_brave_key = bool(self._settings.brave_search_api_key)
+                defn.status = SourceStatus.AVAILABLE if has_brave_key else SourceStatus.CONFIGURATION_ERROR
+                defn.availability = "available" if has_brave_key else "requires_api_key"
             elif defn.id == "mock_provider":
                 defn.enabled = self._settings.enable_mock_provider
                 defn.status = (
@@ -105,7 +117,7 @@ class SourceRegistry:
                 row.availability = defn.availability
                 row.priority = defn.priority
                 row.description = defn.description
-                if defn.id in ("google", "bing"):
+                if defn.id in ("google", "bing", "brave"):
                     row.status = defn.status.value
                 if defn.id == "mock_provider" and not self._settings.enable_mock_provider:
                     row.enabled = False
@@ -193,6 +205,7 @@ class SourceRegistry:
         """Instantiate concrete adapter for a SourceDefinition."""
         adapter_map = {
             "bing": BingSearchAdapter,
+            "brave": BraveSearchAdapter,
             "google": GoogleSearchAdapter,
             "duckduckgo": DuckDuckGoAdapter,
             "mock": MockSearchProvider,
@@ -201,6 +214,11 @@ class SourceRegistry:
             "archive_org": ArchiveOrgAdapter,
             "openalex": OpenAlexAdapter,
             "crossref": CrossrefAdapter,
+            "arxiv": ArxivAdapter,
+            "pubmed": PubMedAdapter,
+            "europepmc": EuropePMCAdapter,
+            "zenodo": ZenodoAdapter,
+            "doaj": DOAJAdapter,
             "tinhte": TinhteAdapter,
             "chotot": ChototAdapter,
             "search_indexed": SearchIndexedDomainAdapter,
@@ -226,8 +244,8 @@ class SourceRegistry:
         adapters: list[BaseSourceAdapter] = []
         provider_pool: list[BaseSearchProvider] = []
 
-        # Build provider pool first (Google CSE/Serper -> Bing -> DuckDuckGo)
-        for pid in ("google", "bing", "duckduckgo"):
+        # Build provider pool first (Google CSE/Serper -> Brave -> Bing -> DuckDuckGo)
+        for pid in ("google", "brave", "bing", "duckduckgo"):
             defn = self._definitions.get(pid)
             if not defn:
                 continue
@@ -271,6 +289,10 @@ class SourceRegistry:
             for d in grouped_candidates:
                 by_cat.setdefault(d.category, []).append(d.domain)
 
+            doc_defs = [d for d in grouped_candidates if d.category == SourceCategory.DOCUMENTS]
+            academic_domains = [d.domain for d in doc_defs if d.source_type == "academic"]
+            doc_platform_domains = [d.domain for d in doc_defs if d.source_type != "academic"]
+
             group_specs = [
                 (
                     "group_social",
@@ -297,7 +319,7 @@ class SourceRegistry:
                     [],
                     '("zalo" OR "zalo.me" OR "kb zalo" OR "zalo:")',
                     False,
-                    "Cross-web public posts and bios mentioning Zalo alongside the target phone number.",
+                    "Cross-web public posts and bios mentioning Zalo alongside the target query.",
                 ),
                 (
                     "group_forums",
@@ -315,7 +337,7 @@ class SourceRegistry:
                     [],
                     '("bình luận" OR "comment" OR "lừa đảo" OR "review" OR "phản hồi")',
                     False,
-                    "Cross-web public comments, reviews, and community reports mentioning the target number.",
+                    "Cross-web public comments, reviews, and community reports.",
                 ),
                 (
                     "group_recruitment",
@@ -327,13 +349,31 @@ class SourceRegistry:
                     "Grouped public index scan across recruitment platforms.",
                 ),
                 (
-                    "group_docs_classifieds",
-                    "Docs & Classifieds (Grouped)",
-                    SourceCategory.CLASSIFIEDS,
-                    by_cat.get(SourceCategory.DOCUMENTS, []) + by_cat.get(SourceCategory.CLASSIFIEDS, []),
+                    "group_academic",
+                    "Academic & Scholar (Grouped)",
+                    SourceCategory.DOCUMENTS,
+                    academic_domains,
                     "",
                     True,
-                    "Grouped public index scan across document platforms and classifieds.",
+                    "Grouped public index scan across Google Scholar, Semantic Scholar, ResearchGate, Academia, IEEE, Springer, ScienceDirect.",
+                ),
+                (
+                    "group_docs_vn",
+                    "Documents & Theses (Grouped)",
+                    SourceCategory.DOCUMENTS,
+                    doc_platform_domains,
+                    "",
+                    True,
+                    "Grouped public index scan across Scribd, Studocu, SlideShare, Issuu, Canva, TaiLieu.vn, LuanVan, 123doc.",
+                ),
+                (
+                    "group_classifieds",
+                    "Classifieds & Marketplaces (Grouped)",
+                    SourceCategory.CLASSIFIEDS,
+                    by_cat.get(SourceCategory.CLASSIFIEDS, []),
+                    "",
+                    True,
+                    "Grouped public index scan across public classifieds and marketplaces.",
                 ),
             ]
             for gid, gname, gcat, gdomains, gsuffix, strict, gdesc in group_specs:

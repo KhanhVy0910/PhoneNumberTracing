@@ -15,7 +15,7 @@ from sqlalchemy.orm import Session
 
 from app.config import Settings, get_settings
 from app.core.ai_analyzer import GeminiOSINTAnalyzer
-from app.core.phone_parser import ParsedPhone, parse_phone_number
+from app.core.phone_parser import ParsedPhone, parse_keyword_query, parse_phone_number
 from app.core.result_aggregator import ResultAggregator
 from app.core.result_validator import ResultValidator
 from app.core.search_orchestrator import SearchOrchestrator
@@ -94,8 +94,11 @@ class StaticSearchEngine:
         return self._registry
 
     def start_session(self, db: Session, req: SearchRequest) -> SearchStartResponse:
-        """Validate phone, create SQLite SearchSession, and launch async background search."""
-        parsed = parse_phone_number(req.phone_number, default_region=req.region)
+        """Validate phone/keyword, create SQLite SearchSession, and launch async background search."""
+        if req.input_mode == "keyword":
+            parsed = parse_keyword_query(req.phone_number)
+        else:
+            parsed = parse_phone_number(req.phone_number, default_region=req.region)
         adapters, provider_pool = self._registry.get_active_adapters(
             db,
             source_ids=req.source_ids,

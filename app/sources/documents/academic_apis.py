@@ -30,14 +30,14 @@ class OpenAlexAdapter(BaseSourceAdapter):
         self, phone: ParsedPhone, ctx: ExecutionContext
     ) -> SourceExecutionResult:
         started = time.perf_counter()
-        term = phone.national
+        term = phone.national if phone.info.region_code == "KW" else f'"{phone.national}"'
         res = await fetch_with_retry(
             ctx.client,
             "GET",
             self._ENDPOINT,
             source_id=self.source_id,
             provider_config_status="public_endpoint",
-            params={"search": f'"{term}"', "per-page": 8},
+            params={"search": term, "per-page": 8},
             headers={"User-Agent": ctx.settings.user_agent},
             timeout=ctx.settings.request_timeout_seconds,
             max_retries=1,
@@ -120,14 +120,14 @@ class CrossrefAdapter(BaseSourceAdapter):
         self, phone: ParsedPhone, ctx: ExecutionContext
     ) -> SourceExecutionResult:
         started = time.perf_counter()
-        term = phone.national
+        term = phone.national if phone.info.region_code == "KW" else f'"{phone.national}"'
         res = await fetch_with_retry(
             ctx.client,
             "GET",
             self._ENDPOINT,
             source_id=self.source_id,
             provider_config_status="public_endpoint",
-            params={"query": f'"{term}"', "rows": 8},
+            params={"query": term, "rows": 8},
             headers={"User-Agent": ctx.settings.user_agent},
             timeout=ctx.settings.request_timeout_seconds,
             max_retries=1,

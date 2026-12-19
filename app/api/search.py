@@ -13,7 +13,11 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 
 from app.config import get_settings
-from app.core.phone_parser import PhoneValidationError, parse_phone_number
+from app.core.phone_parser import (
+    PhoneValidationError,
+    parse_keyword_query,
+    parse_phone_number,
+)
 from app.database.database import get_db
 from app.schemas.ai import AIAnalysisSchema, AIAnalyzeRequest
 from app.schemas.result import MatchType, SearchResultSchema, VerificationStatus
@@ -34,15 +38,20 @@ router = APIRouter(prefix="/api", tags=["search"])
 class ValidatePhoneRequest(BaseModel):
     phone_number: str
     region: str = "VN"
+    input_mode: str = "phone"
 
 
 @router.post("/search/validate")
 def validate_phone(payload: ValidatePhoneRequest) -> dict:
-    """Validate and normalize a phone number prior to launching a search."""
+    """Validate and normalize a phone number or keyword query prior to launching a search."""
     try:
-        parsed = parse_phone_number(payload.phone_number, default_region=payload.region)
+        if payload.input_mode == "keyword":
+            parsed = parse_keyword_query(payload.phone_number)
+        else:
+            parsed = parse_phone_number(payload.phone_number, default_region=payload.region)
         return {
             "valid": True,
+            "input_mode": payload.input_mode,
             "phone_masked": parsed.info.input_masked,
             "region_code": parsed.info.region_code,
             "country_code": parsed.info.country_code,

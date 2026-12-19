@@ -57,7 +57,12 @@ class SearchOrchestrator:
     ) -> tuple[list[RawSourceHit], list[SourceExecutionResult], bool]:
         """Execute all adapters concurrently, running P0 search providers first to warm health."""
         semaphore = asyncio.Semaphore(max(1, self._settings.max_concurrent_sources))
-        rate_limiter = HostRateLimiter(self._settings.rate_limit_delay_seconds)
+        per_host = {"researchgate.net": 5.0} if self._settings.rate_limit_delay_seconds > 0 else None
+        rate_limiter = HostRateLimiter(
+            self._settings.rate_limit_delay_seconds,
+            per_host_intervals=per_host,
+            jitter_seconds=1.5 if per_host else 0.0,
+        )
         robots_checker = RobotsTxtChecker(
             user_agent=self._settings.user_agent,
             enabled=self._settings.respect_robots_txt,

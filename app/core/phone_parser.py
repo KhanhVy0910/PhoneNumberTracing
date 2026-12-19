@@ -176,3 +176,34 @@ def parse_phone_number(raw_input: str, default_region: str = "VN") -> ParsedPhon
         phone_hash=phone_hash,
     )
     return ParsedPhone(info=info, raw_cleaned=cleaned)
+
+
+def parse_keyword_query(raw_input: str) -> ParsedPhone:
+    """Wrap an arbitrary search keyword/string into ParsedPhone without phone-format validation."""
+    cleaned = re.sub(r"[\r\n\t]+", " ", (raw_input or "")).strip()
+    if len(cleaned) < 2:
+        raise PhoneValidationError("Keyword must be at least 2 characters.")
+    if len(cleaned) > 120:
+        raise PhoneValidationError("Keyword must be 120 characters or fewer.")
+
+    variants: list[str] = [cleaned]
+    if cleaned.startswith("@") and len(cleaned) > 2:
+        variants.append(cleaned[1:])
+
+    display_label = cleaned if len(cleaned) <= 32 else cleaned[:29] + "..."
+    kw_hash = hashlib.sha256(cleaned.lower().encode("utf-8")).hexdigest()
+
+    info = ParsedPhoneInfo(
+        is_valid=True,
+        input_masked=display_label,
+        e164=cleaned,
+        national=cleaned,
+        international_formatted=cleaned,
+        national_formatted=cleaned,
+        country_code=0,
+        region_code="KW",
+        area_code=None,
+        variants=variants,
+        phone_hash=kw_hash,
+    )
+    return ParsedPhone(info=info, raw_cleaned=cleaned)

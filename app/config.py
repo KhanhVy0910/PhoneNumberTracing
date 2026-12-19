@@ -63,6 +63,7 @@ class Settings:
     google_cse_api_key: str = os.getenv("GOOGLE_CSE_API_KEY", "").strip()
     google_cse_cx: str = os.getenv("GOOGLE_CSE_CX", "").strip()
     bing_search_api_key: str = os.getenv("BING_SEARCH_API_KEY", "").strip()
+    brave_search_api_key: str = os.getenv("BRAVE_SEARCH_API_KEY", "").strip()
     serper_api_key: str = os.getenv("SERPER_API_KEY", "").strip()
     github_token: str = os.getenv("GITHUB_TOKEN", "").strip()
     stackexchange_key: str = os.getenv("STACKEXCHANGE_KEY", "").strip()
@@ -74,6 +75,13 @@ class Settings:
     ai_timeout_seconds: float = _get_float("AI_TIMEOUT_SECONDS", 25.0)
 
     enable_mock_provider: bool = _get_bool("ENABLE_MOCK_PROVIDER", False)
+
+    # Facebook-only Image OCR & Text Matching
+    enable_facebook_ocr: bool = _get_bool("ENABLE_FACEBOOK_OCR", True)
+    facebook_ocr_max_images: int = _get_int("FACEBOOK_OCR_MAX_IMAGES", 4)
+    facebook_ocr_timeout_seconds: float = _get_float("FACEBOOK_OCR_TIMEOUT_SECONDS", 12.0)
+    facebook_ocr_max_image_bytes: int = _get_int("FACEBOOK_OCR_MAX_IMAGE_BYTES", 5 * 1024 * 1024)
+    facebook_ocr_lang: str = os.getenv("FACEBOOK_OCR_LANG", "vi").strip() or "vi"
 
     user_agent: str = (
         "PhoneScope/1.0 (Local Static Phone OSINT Research; +https://127.0.0.1)"
@@ -106,6 +114,7 @@ def get_settings() -> Settings:
         google_cse_api_key=os.getenv("GOOGLE_CSE_API_KEY", "").strip(),
         google_cse_cx=os.getenv("GOOGLE_CSE_CX", "").strip(),
         bing_search_api_key=os.getenv("BING_SEARCH_API_KEY", "").strip(),
+        brave_search_api_key=os.getenv("BRAVE_SEARCH_API_KEY", "").strip(),
         serper_api_key=os.getenv("SERPER_API_KEY", "").strip(),
         github_token=os.getenv("GITHUB_TOKEN", "").strip(),
         stackexchange_key=os.getenv("STACKEXCHANGE_KEY", "").strip(),
@@ -114,4 +123,9 @@ def get_settings() -> Settings:
         enable_ai_analysis=_get_bool("ENABLE_AI_ANALYSIS", True),
         ai_timeout_seconds=_get_float("AI_TIMEOUT_SECONDS", 25.0),
         enable_mock_provider=_get_bool("ENABLE_MOCK_PROVIDER", False),
+        enable_facebook_ocr=_get_bool("ENABLE_FACEBOOK_OCR", True),
+        facebook_ocr_max_images=_get_int("FACEBOOK_OCR_MAX_IMAGES", 4),
+        facebook_ocr_timeout_seconds=_get_float("FACEBOOK_OCR_TIMEOUT_SECONDS", 12.0),
+        facebook_ocr_max_image_bytes=_get_int("FACEBOOK_OCR_MAX_IMAGE_BYTES", 5 * 1024 * 1024),
+        facebook_ocr_lang=os.getenv("FACEBOOK_OCR_LANG", "vi").strip() or "vi",
     )

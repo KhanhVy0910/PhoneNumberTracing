@@ -186,3 +186,18 @@ def test_sanitize_message_redacts_aq_gemini_keys():
     msg = sanitize_message("Error calling Gemini with key AQ.FakeUnitTestKeyNotReal1234567890")
     assert "AQ.FakeUnitTestKey" not in msg
     assert "[REDACTED]" in msg
+
+
+def test_parse_truncated_gemini_json_recovers_cleanly():
+    from app.core.ai_analyzer import _parse_gemini_json
+
+    truncated = (
+        '{"executive_summary": "Tóm tắt kết quả công khai.", '
+        '"exposure_level": "moderate", '
+        '"inferred_entities": [{"label": "Shop ABC", "category": "organization", '
+        '"confidence": "high", "reasoning": "Nội dung bị cắt giữa chừng'
+    )
+    parsed = _parse_gemini_json(truncated)
+    assert parsed["executive_summary"] == "Tóm tắt kết quả công khai."
+    assert parsed["exposure_level"] == "moderate"
+    assert parsed["inferred_entities"][0]["label"] == "Shop ABC"

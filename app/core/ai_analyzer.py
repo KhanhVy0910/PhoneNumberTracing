@@ -26,7 +26,7 @@ _GEMINI_BASE = "https://generativelanguage.googleapis.com/v1beta/models"
 
 
 def select_meaningful_results(
-    results: list[SearchResultSchema], max_items: int = 24
+    results: list[SearchResultSchema], max_items: int = 16
 ) -> list[SearchResultSchema]:
     """Filter and rank session results to keep only meaningful evidence for AI synthesis."""
     verified_or_contextual = [
@@ -64,6 +64,119 @@ def select_meaningful_results(
     return ranked[:max_items]
 
 
+def _parse_gemini_json(raw_text: str) -> dict:
+    """Parse Gemini JSON response, recovering gracefully if output was truncated mid-stream."""
+    text = (raw_text or "").strip()
+    if text.startswith("```"):
+        text = text.split("\n", 1)[1] if "\n" in text else text[3:]
+        if text.endswith("```"):
+            text = text[:-3]
+        text = text.strip()
+
+    try:
+        return json.loads(text)
+    except json.JSONDecodeError:
+        pass
+
+    # Recover truncated JSON by closing any open string and open brackets/braces
+    stack: list[str] = []
+    in_string = False
+    escape = False
+    last_safe_idx = 0
+
+    for idx, ch in enumerate(text):
+        if escape:
+            escape = False
+            continue
+        if ch == "\\" and in_string:
+            escape = True
+            continue
+        if ch == '"':
+            in_string = not in_string
+            if not in_string:
+                last_safe_idx = idx + 1
+            continue
+        if in_string:
+            continue
+        if ch in "{[":
+            stack.append("}" if ch == "{" else "]")
+        elif ch in "}]":
+            if stack:
+                stack.pop()
+            last_safe_idx = idx + 1
+        elif ch in (",", ":") or ch.isalnum():
+            if ch not in (",", ":"):
+                last_safe_idx = idx + 1
+
+    candidate = text
+    if in_string:
+        if candidate.endswith("\\"):
+            candidate = candidate[:-1]
+        candidate = candidate + '"'
+
+    # Trim dangling comma or incomplete key without value before closing
+    candidate = candidate.rstrip()
+    while candidate.endswith(","):
+        candidate = candidate[:-1].rstrip()
+    if candidate.endswith(":"):
+        candidate = candidate + " null"
+
+    # Recompute closing stack on candidate
+    close_stack: list[str] = []
+    in_str = False
+    esc = False
+    for ch in candidate:
+        if esc:
+            esc = False
+            continue
+        if ch == "\\" and in_str:
+            esc = True
+            continue
+        if ch == '"':
+            in_str = not in_str
+            continue
+        if in_str:
+            continue
+        if ch == "{":
+            close_stack.append("}")
+        elif ch == "[":
+            close_stack.append("]")
+        elif ch in ("}", "]") and close_stack:
+            close_stack.pop()
+
+    repaired = candidate + "".join(reversed(close_stack))
+    try:
+        return json.loads(repaired)
+    except json.JSONDecodeError:
+        # Fallback: truncate back to last comma before last safe point and close
+        comma_pos = text[: max(last_safe_idx, 1)].rfind(",")
+        if comma_pos > 0:
+            sub = text[:comma_pos].rstrip()
+            sub_stack: list[str] = []
+            s_in = False
+            s_esc = False
+            for ch in sub:
+                if s_esc:
+                    s_esc = False
+                    continue
+                if ch == "\\" and s_in:
+                    s_esc = True
+                    continue
+                if ch == '"':
+                    s_in = not s_in
+                    continue
+                if s_in:
+                    continue
+                if ch == "{":
+                    sub_stack.append("}")
+                elif ch == "[":
+                    sub_stack.append("]")
+                elif ch in ("}", "]") and sub_stack:
+                    sub_stack.pop()
+            return json.loads(sub + "".join(reversed(sub_stack)))
+        raise
+
+
 class GeminiOSINTAnalyzer:
     """Synthesizes meaningful public OSINT inferences using Gemini REST API."""
 
@@ -97,17 +210,22 @@ class GeminiOSINTAnalyzer:
                 entry["page_excerpt"] = enriched_excerpts[r.url]
             evidence_payload.append(entry)
 
+        target_desc = (
+            f"từ khóa / chuỗi tìm kiếm ({phone_masked})"
+            if region_code == "KW"
+            else f"SĐT đã che ({phone_masked}, khu vực {region_code})"
+        )
         return (
             "Bạn là chuyên gia phân tích OSINT (An toàn thông tin). "
             "Nhiệm vụ của bạn là tổng hợp và suy luận CHỈ DỰA TRÊN bằng chứng công khai dưới đây "
-            f"(gồm snippet tìm kiếm và nội dung trích từ trang công khai) cho SĐT đã che ({phone_masked}, khu vực {region_code}).\n\n"
+            f"(gồm snippet tìm kiếm và nội dung trích từ trang công khai) cho {target_desc}.\n\n"
             "QUY TẮC BẮT BUỘC:\n"
             "1. Chỉ suy ra thông tin có căn cứ trực tiếp từ title, snippet, page_excerpt, URL được cung cấp.\n"
             "2. KHÔNG bịa đặt danh tính, ngày sinh, địa chỉ, hay khẳng định chắc chắn chủ sở hữu hiện tại.\n"
             "3. Nếu thấy dấu vết công khai nhắc đến Zalo (link zalo.me, tên Zalo ghi trong bài viết/bio, Zalo OA), tổng hợp vào zalo_public_clues kèm trích dẫn; tuyệt đối không suy đoán ngày sinh hay thông tin riêng tư không có trong dữ liệu.\n"
             "4. Gom các kết quả cùng ngữ cảnh vào context_clusters (ví dụ: 'Doanh nghiệp / Tuyển dụng', 'MXH / Tài khoản công khai', 'Diễn đàn / Phản hồi', 'Dữ liệu mẫu Dev').\n"
             "5. Mỗi cluster, entity hoặc finding phải gắn đúng evidence_urls / source_url từ dữ liệu đầu vào.\n"
-            "6. Trả lời bằng tiếng Việt, súc tích, thực tế.\n\n"
+            "6. Trả lời bằng tiếng Việt, súc tích (tối đa 4 cluster, 5 entity, 5 finding, mỗi mô tả 1-2 câu ngắn gọn).\n\n"
             "Trả về JSON hợp lệ theo đúng cấu trúc:\n"
             "{\n"
             '  "executive_summary": "Tóm tắt 2-4 câu về mức độ xuất hiện và ngữ cảnh chính.",\n'
@@ -205,7 +323,7 @@ class GeminiOSINTAnalyzer:
                 "generationConfig": {
                     "responseMimeType": "application/json",
                     "temperature": 0.2,
-                    "maxOutputTokens": 2400,
+                    "maxOutputTokens": 6144,
                 },
             }
             headers = {
@@ -244,7 +362,7 @@ class GeminiOSINTAnalyzer:
 
             parts = ((candidates[0].get("content") or {}).get("parts")) or []
             raw_text = "".join(str(p.get("text", "")) for p in parts if p.get("text"))
-            parsed = json.loads(raw_text)
+            parsed = _parse_gemini_json(raw_text)
 
             valid_urls = {r.url for r in meaningful}
 

@@ -2,6 +2,8 @@
 
 import logging
 
+import pytest
+
 from app.utils.logging import PhoneMaskingFilter, mask_phone_in_text
 from app.utils.normalization import canonicalize_url, clean_snippet, extract_domain
 from app.utils.security import is_safe_public_url
@@ -50,3 +52,20 @@ def test_log_filter_masks_phone_numbers():
     rec = logging.LogRecord("test", logging.INFO, "", 0, "Target %s", ("0912345678",), None)
     flt.filter(rec)
     assert "0912345678" not in rec.args[0]
+
+
+@pytest.mark.asyncio
+async def test_host_rate_limiter_respects_researchgate_override():
+    import time
+
+    from app.utils.security import HostRateLimiter
+
+    limiter = HostRateLimiter(0.01, per_host_intervals={"researchgate.net": 0.12}, jitter_seconds=0.0)
+    assert limiter.has_override("www.researchgate.net") is True
+    assert limiter.get_interval("example.com") == 0.01
+
+    t0 = time.perf_counter()
+    await limiter.acquire("www.researchgate.net")
+    await limiter.acquire("researchgate.net")
+    elapsed = time.perf_counter() - t0
+    assert elapsed >= 0.10

@@ -9,8 +9,10 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.api import health, search, sources
+from app.api import document_search, facebook_ocr, health, search, sources
 from app.config import Settings, get_settings
+from app.core.document_search_service import DocumentSearchService
+from app.core.facebook_ocr_service import FacebookOcrService
 from app.core.search_engine import StaticSearchEngine
 from app.database.database import create_tables, get_session_factory, init_engine
 from app.utils.logging import setup_logging
@@ -29,6 +31,8 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
         with get_session_factory()() as db:
             engine.registry.sync_to_db(db)
         app.state.search_engine = engine
+        app.state.document_search_service = DocumentSearchService(settings=settings)
+        app.state.facebook_ocr_service = FacebookOcrService(settings=settings)
         yield
 
     app = FastAPI(
@@ -49,6 +53,8 @@ def create_app(custom_settings: Settings | None = None) -> FastAPI:
     app.include_router(health.router)
     app.include_router(sources.router)
     app.include_router(search.router)
+    app.include_router(document_search.router)
+    app.include_router(facebook_ocr.router)
 
     frontend_dir = settings.frontend_dir
     if frontend_dir.exists():

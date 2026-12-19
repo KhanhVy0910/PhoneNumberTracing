@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>PhoneScope — Local Phone OSINT &amp; Exposure Scanner</title>
-  <link rel="stylesheet" href="/css/style.css" />
+  <link rel="stylesheet" href="/css/style.css?v=20261221" />
 </head>
 <body>
   <div class="app-shell">
@@ -14,6 +14,14 @@
         <span class="brand-dot" aria-hidden="true"></span>
         <span class="brand-mini">PHONESCOPE</span>
         <span class="badge badge-muted">STATIC TRACING</span>
+        <div class="view-switcher" role="tablist" aria-label="Workspace mode">
+          <button id="viewOsintBtn" type="button" class="view-tab active" role="tab" aria-selected="true">
+            OSINT Scanner
+          </button>
+          <button id="viewDocsBtn" type="button" class="view-tab" role="tab" aria-selected="false">
+            Document Discovery
+          </button>
+        </div>
       </div>
       <div class="topbar-right">
         <span id="backendStatus" class="status-pill status-checking">Checking backend...</span>
@@ -29,12 +37,16 @@
     <!-- Main Single-Page Workspace -->
     <main class="main-container">
       <!-- Main Search Section -->
-      <section class="search-hero" aria-label="Phone OSINT Search">
+      <section id="osintHeroSection" class="search-hero" aria-label="Phone OSINT Search">
         <h1 class="hero-title">PhoneScope</h1>
         <p class="hero-subtitle">Local Phone OSINT &amp; Exposure Scanner</p>
 
         <form id="searchForm" class="search-form" novalidate>
           <div class="search-input-wrap">
+            <select id="inputModeSelect" class="region-select" aria-label="Input mode">
+              <option value="phone" selected>Phone</option>
+              <option value="keyword">Keyword / Text</option>
+            </select>
             <select id="regionSelect" class="region-select" aria-label="Phone region">
               <option value="VN" selected>VN (+84)</option>
               <option value="US">US (+1)</option>
@@ -72,6 +84,7 @@
             <span>Preset:</span>
             <select id="presetSelect" class="select-sm" aria-label="Source preset">
               <option value="social_forums" selected>MXH, Zalo Public &amp; Diễn đàn (Nhanh)</option>
+              <option value="academic_research">Nghiên cứu &amp; Tài liệu (Scholar, arXiv, PubMed, Docs)</option>
               <option value="all">Toàn diện (Tất cả nguồn đang bật)</option>
               <option value="recruitment_docs">Tuyển dụng &amp; Tài liệu</option>
               <option value="dev_archives">Developer &amp; Archives</option>
@@ -171,6 +184,63 @@
           <div id="aiBody" class="ai-body"></div>
         </div>
 
+        <!-- Facebook-Only Image OCR & Text Matching Panel -->
+        <div id="facebookOcrPanel" class="panel fb-ocr-panel hidden" aria-label="Facebook Image OCR and Text Matching">
+          <div class="panel-header compact">
+            <div class="ai-title-group">
+              <h2 class="panel-title">Facebook Image OCR &amp; Text Matching</h2>
+              <span id="fbOcrStatusBadge" class="badge badge-accent">FACEBOOK-ONLY ON</span>
+            </div>
+            <label class="fb-ocr-toggle-wrap">
+              <input id="fbOcrEnabledToggle" type="checkbox" checked />
+              <span>Enable Facebook OCR</span>
+            </label>
+          </div>
+          <p class="panel-desc" style="margin-bottom: 10px;">
+            Automatically discovers indexed public Facebook post images for your search query and runs local PaddleOCR + OpenCV + RapidFuzz
+            (strictly Facebook-only; non-Facebook sources are never scanned with OCR; optional file upload also supported).
+          </p>
+          <div class="fb-ocr-controls">
+            <input
+              id="fbOcrQueryInput"
+              type="text"
+              class="doc-input"
+              placeholder="Search query for OCR matching..."
+              aria-label="Facebook OCR search query"
+            />
+            <input
+              id="fbOcrPostUrlInput"
+              type="url"
+              class="doc-input"
+              placeholder="Optional public Facebook post URL"
+              aria-label="Facebook post URL"
+            />
+            <input
+              id="fbOcrImageUrlInput"
+              type="url"
+              class="doc-input"
+              placeholder="Optional accessible Facebook image URL"
+              aria-label="Facebook image URL"
+            />
+            <div class="fb-ocr-upload-row">
+              <input
+                id="fbOcrFileInput"
+                type="file"
+                class="fb-ocr-file-input"
+                accept="image/png,image/jpeg,image/webp,image/bmp,image/tiff"
+                multiple
+                aria-label="Upload Facebook images for OCR"
+              />
+              <button id="fbOcrRunBtn" type="button" class="btn btn-secondary btn-sm">
+                RUN FACEBOOK OCR
+              </button>
+            </div>
+          </div>
+          <div id="fbOcrFeedback" class="feedback-line" role="status" aria-live="polite"></div>
+          <div id="fbOcrSummaryRow" class="fb-ocr-summary-row"></div>
+          <div id="fbOcrResultsList" class="fb-ocr-results-list"></div>
+        </div>
+
         <!-- B. Categories & D. Filters & E. Sorting -->
         <div class="controls-bar">
           <div id="categoryFilters" class="filter-pills" role="tablist" aria-label="Filter results by category"></div>
@@ -200,9 +270,62 @@
           No public matches found for the selected filter criteria.
         </div>
       </section>
+
+      <!-- Document Discovery View (Same Single Page) -->
+      <section id="documentDiscoveryView" class="doc-discovery-view hidden" aria-label="Document Discovery">
+        <div class="search-hero">
+          <h1 class="hero-title">Document Discovery</h1>
+          <p class="hero-subtitle">Public Document Relevance Engine (R = 0.35T + 0.30C + 0.20K + 0.15S)</p>
+          <form id="docSearchForm" class="doc-form" novalidate>
+            <div class="doc-form-grid">
+              <input
+                id="docQueryInput"
+                type="text"
+                class="doc-input"
+                placeholder="Search terms (e.g., Tran Quang Vinh, Vietnamese NLP...)"
+                autocomplete="off"
+                aria-label="Document search query"
+              />
+              <input
+                id="docContextInput"
+                type="text"
+                class="doc-input"
+                placeholder="Optional context (e.g., HUST, network security, PDF)"
+                autocomplete="off"
+                aria-label="Document context"
+              />
+              <input
+                id="docDomainsInput"
+                type="text"
+                class="doc-input"
+                placeholder="Optional domains (e.g., hust.edu.vn, scholar.google.com)"
+                autocomplete="off"
+                aria-label="Allowed domains"
+              />
+              <button id="docSearchBtn" type="submit" class="btn btn-primary">SEARCH DOCUMENTS</button>
+            </div>
+          </form>
+          <div id="docFeedback" class="feedback-line" role="status" aria-live="polite"></div>
+          <p class="privacy-notice">
+            Relevance scores evaluate public document match, context, completeness, and source quality only.
+            Matching a name in a document never establishes identity ownership.
+          </p>
+        </div>
+
+        <div id="docResultsContainer" class="results-section hidden">
+          <div class="panel">
+            <div class="panel-header compact">
+              <h2 class="panel-title">Document Search Overview</h2>
+            </div>
+            <div id="docOverviewGrid" class="overview-grid"></div>
+            <div id="docProviderStatuses" class="source-status-grid" style="margin-top: 12px;"></div>
+          </div>
+          <div id="docResultsList" class="results-list"></div>
+        </div>
+      </section>
     </main>
   </div>
 
-  <script type="module" src="/js/app.js"></script>
+  <script type="module" src="/js/app.js?v=20261222"></script>
 </body>
 </html>

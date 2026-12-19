@@ -2,13 +2,16 @@
  * PhoneScope Application Controller (Single-Page Dashboard)
  */
 
-import { initSearchController } from "/js/search.js";
-import { initResultsController } from "/js/results.js";
+import { initSearchController } from "/js/search.js?v=20261222";
+import { initResultsController } from "/js/results.js?v=20261222";
+import { initDocumentDiscoveryController } from "/js/documents.js?v=20261222";
+import { initFacebookOcrController } from "/js/facebook_ocr.js?v=20261222";
 
 const state = {
   sources: [],
   activeSessionId: null,
   sessionData: null,
+  lastSearchQuery: "",
   filterCategory: "all",
   sortBy: "relevance",
 };
@@ -191,6 +194,7 @@ async function loadHistory(resultsCtrl) {
         state.activeSessionId = data.session_id;
         state.sessionData = data;
         resultsCtrl.renderSession(data);
+        fbOcrCtrl.syncFromSession(data);
         els.historyPanel.classList.add("hidden");
         els.toggleHistoryBtn.setAttribute("aria-expanded", "false");
       });
@@ -215,14 +219,47 @@ function initHistoryPanel(resultsCtrl) {
   });
 }
 
+function initViewSwitcher() {
+  const viewOsintBtn = document.getElementById("viewOsintBtn");
+  const viewDocsBtn = document.getElementById("viewDocsBtn");
+  const osintHero = document.getElementById("osintHeroSection");
+  const progressSec = document.getElementById("progressSection");
+  const resultsSec = document.getElementById("resultsSection");
+  const docView = document.getElementById("documentDiscoveryView");
+
+  function switchTo(mode) {
+    const isDocs = mode === "docs";
+    viewOsintBtn.classList.toggle("active", !isDocs);
+    viewDocsBtn.classList.toggle("active", isDocs);
+    viewOsintBtn.setAttribute("aria-selected", String(!isDocs));
+    viewDocsBtn.setAttribute("aria-selected", String(isDocs));
+
+    osintHero.classList.toggle("hidden", isDocs);
+    docView.classList.toggle("hidden", !isDocs);
+    if (isDocs) {
+      progressSec.classList.add("hidden");
+      resultsSec.classList.add("hidden");
+    } else if (state.sessionData) {
+      resultsSec.classList.remove("hidden");
+    }
+  }
+
+  viewOsintBtn?.addEventListener("click", () => switchTo("osint"));
+  viewDocsBtn?.addEventListener("click", () => switchTo("docs"));
+}
+
 document.addEventListener("DOMContentLoaded", async () => {
+  initViewSwitcher();
   initRegistryPanel();
   const resultsCtrl = initResultsController(state);
+  const fbOcrCtrl = initFacebookOcrController(state);
   initHistoryPanel(resultsCtrl);
+  initDocumentDiscoveryController();
   initSearchController(state, {
     onResultsReady: (sessionData) => {
       state.sessionData = sessionData;
       resultsCtrl.renderSession(sessionData);
+      fbOcrCtrl.syncFromSession(sessionData);
       loadSources();
       loadHistory(resultsCtrl);
     },

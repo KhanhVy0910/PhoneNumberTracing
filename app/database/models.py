@@ -86,3 +86,15 @@ class Source(Base):
     priority: Mapped[str] = mapped_column(String(16), default="P1")
     last_checked: Mapped[Optional[datetime]] = mapped_column(DateTime(timezone=True), nullable=True)
     description: Mapped[str] = mapped_column(Text, default="")
+
+
+class OcrCacheEntry(Base):
+    """Caches normalized local OCR text extraction by SHA-256 image hash."""
+
+    __tablename__ = "ocr_cache_entries"
+
+    image_hash: Mapped[str] = mapped_column(String(64), primary_key=True)
+    extracted_text: Mapped[str] = mapped_column(Text, default="")
+    ocr_confidence: Mapped[float] = mapped_column(Float, default=0.0)
+    language: Mapped[str] = mapped_column(String(16), default="vi")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=_utcnow)

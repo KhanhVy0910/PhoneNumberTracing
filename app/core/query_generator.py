@@ -21,7 +21,14 @@ class QueryGenerator:
     """Builds exact, format-variant, domain-scoped, and document OSINT queries."""
 
     def build_exact_or_expression(self, phone: ParsedPhone, max_variants: int = 5) -> str:
-        """Create a quoted OR expression covering primary formatting variants."""
+        """Create a search expression covering formatting variants (quoted for phones, natural for keywords)."""
+        if phone.info.region_code == "KW":
+            raw = phone.national.strip()
+            # Keep user-provided quotes as-is; otherwise send natural unquoted search string
+            if len(phone.variants) > 1 and raw.startswith("@"):
+                return "(" + " OR ".join(phone.variants[:2]) + ")"
+            return raw
+
         selected = phone.variants[:max_variants]
         quoted = [f'"{variant}"' for variant in selected]
         if len(quoted) == 1:
@@ -39,16 +46,17 @@ class QueryGenerator:
             )
         ]
 
-        # Secondary query covering international/remaining variants (e.g. +84..., 84...)
-        extra_variants = [v for v in phone.variants[6:11]]
-        if extra_variants:
-            quoted_extra = " OR ".join(f'"{v}"' for v in extra_variants)
-            queries.append(
-                SearchQuery(
-                    query_string=f"({quoted_extra})" if len(extra_variants) > 1 else quoted_extra,
-                    query_kind="exact_web",
+        # Secondary query covering international/remaining variants for phone mode only
+        if phone.info.region_code != "KW":
+            extra_variants = [v for v in phone.variants[6:11]]
+            if extra_variants:
+                quoted_extra = " OR ".join(f'"{v}"' for v in extra_variants)
+                queries.append(
+                    SearchQuery(
+                        query_string=f"({quoted_extra})" if len(extra_variants) > 1 else quoted_extra,
+                        query_kind="exact_web",
+                    )
                 )
-            )
 
         if include_documents:
             core_expr = self.build_exact_or_expression(phone, max_variants=4)

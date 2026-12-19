@@ -241,3 +241,94 @@ def test_sessions_history_and_followup_endpoints(tmp_path):
         assert len(items) == 1
         assert items[0]["session_id"] == sid
         assert "0912345678" not in items[0]["phone_masked"]
+
+
+def test_keyword_mode_validation_matching_and_search(tmp_path):
+    from app.core.phone_parser import parse_keyword_query
+    from app.core.result_validator import ResultValidator
+    from app.sources.base import RawSourceHit
+
+    kw = parse_keyword_query("@shop_abc_demo")
+    assert kw.info.region_code == "KW"
+    assert kw.variants == ["@shop_abc_demo", "shop_abc_demo"]
+
+    validator = ResultValidator()
+    hit = RawSourceHit(
+        source_id="google",
+        source_name="Google Search",
+        url="https://www.tiktok.com/@shop_abc_demo",
+        title="Shop ABC Demo Official",
+        snippet="Contact SHOP_ABC_DEMO for orders",
+        category=SourceCategory.SOCIAL_MEDIA,
+        query_used='"@shop_abc_demo"',
+    )
+    validated = validator.validate(hit, kw)
+    assert validated is not None
+    assert validated.result.match_type == MatchType.EXACT
+    assert validated.result.verification_status == VerificationStatus.VERIFIED
+
+    settings = Settings(
+        database_url=f"sqlite:///{(tmp_path / 'kw.db').as_posix()}",
+        enable_mock_provider=True,
+        rate_limit_delay_seconds=0.0,
+        respect_robots_txt=False,
+        gemini_api_key="",
+    )
+    app = create_app(custom_settings=settings)
+    with TestClient(app) as client:
+        client.patch("/api/sources/mock_provider", json={"enabled": True})
+        val = client.post(
+            "/api/search/validate",
+            json={"phone_number": "khanhvy_osint_test", "input_mode": "keyword"},
+        )
+        assert val.status_code == 200
+        assert val.json()["input_mode"] == "keyword"
+        assert val.json()["region_code"] == "KW"
+
+        start = client.post(
+            "/api/search",
+            json={
+                "phone_number": "khanhvy_osint_test",
+                "input_mode": "keyword",
+                "source_ids": ["mock_provider"],
+            },
+        )
+        assert start.status_code == 200
+        sid = start.json()["session_id"]
+        for _ in range(30):
+            if client.get(f"/api/search/{sid}/status").json()["status"] == "completed":
+                break
+            time.sleep(0.05)
+
+        sess = client.get(f"/api/search/{sid}").json()
+        assert sess["overview"]["phone_masked"] == "khanhvy_osint_test"
+        assert sess["overview"]["total_results"] == 1
+
+
+def test_keyword_unquoted_query_and_vietnamese_accent_matching():
+    from app.core.phone_parser import parse_keyword_query
+    from app.core.result_validator import ResultValidator
+    from app.sources.base import RawSourceHit
+
+    kw = parse_keyword_query("Tran Quang Vinh hust")
+    gen = QueryGenerator()
+    queries = gen.generate_web_queries(kw, include_documents=False)
+    assert queries[0].query_string == "Tran Quang Vinh hust"
+
+    site_q = gen.generate_site_query(kw, "hust.edu.vn")
+    assert site_q.query_string == "site:hust.edu.vn Tran Quang Vinh hust"
+
+    validator = ResultValidator()
+    hust_hit = RawSourceHit(
+        source_id="google",
+        source_name="Google Search",
+        url="https://research.hust.edu.vn/vinh.tranquang1",
+        title="PGS. TS. Trần Quang Vinh - Bách Khoa - HUST",
+        snippet="Trường Đại học Bách khoa Hà Nội",
+        category=SourceCategory.DOCUMENTS,
+        query_used="Tran Quang Vinh hust",
+    )
+    res = validator.validate(hust_hit, kw)
+    assert res is not None
+    assert res.result.match_type == MatchType.EXACT
+    assert res.result.verification_status == VerificationStatus.VERIFIED

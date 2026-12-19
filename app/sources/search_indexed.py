@@ -62,6 +62,9 @@ class SearchIndexedDomainAdapter(BaseSourceAdapter):
                 ),
             )
 
+        if ctx.rate_limiter.has_override(self.definition.domain):
+            await ctx.rate_limiter.acquire(self.definition.domain)
+
         query = ctx.query_generator.generate_site_query(phone, self.definition.domain, max_variants=6)
         matched_hits: list[RawSourceHit] = []
         provider_failures: list[tuple[SourceOutcome, str]] = []
